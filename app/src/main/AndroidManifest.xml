@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      QUERY_ALL_PACKAGES: menampilkan daftar aplikasi terinstall agar user
+      bisa memilih aplikasi yang mau digandakan. Tanpa ini, Android 11+
+      hanya menampilkan aplikasi yang cocok dengan <queries>.
+      MultiClone TIDAK meminta INTERNET: semua proses cloning lokal di HP.
+    -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+
+    <application
+        android:name=".MultiCloneApp"
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.MultiClone">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:theme="@style/Theme.MultiClone">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          Host untuk percobaan peluncuran clone di dalam virtual space.
+          Activity ini TIDAK membuka aplikasi asli — ia menjalankan
+          pemeriksaan container (lihat VirtualHostActivity.kt). Kalau engine
+          BlackBox belum terpasang, ia menampilkan status jujur, bukan
+          melempar user ke aplikasi asli secara diam-diam.
+        -->
+        <activity
+            android:name=".virtual.VirtualHostActivity"
+            android:exported="false"
+            android:theme="@style/Theme.MultiClone" />
+    </application>
+
+</manifest>
