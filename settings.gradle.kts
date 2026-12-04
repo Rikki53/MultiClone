@@ -11,11 +11,9 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
     }
-    versionCatalogs {
-        create("libs") {
-            from(files("gradle/libs.versions.toml"))
-        }
-    }
+    // Katalog "libs" otomatis dimuat Gradle dari gradle/libs.versions.toml.
+    // Jangan buat manual dengan from() lagi — Gradle akan error
+    // "you can only call the 'from' method a single time".
 }
 rootProject.name = "MultiClone"
 include(":app")
