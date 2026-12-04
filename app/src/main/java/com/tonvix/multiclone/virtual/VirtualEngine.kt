@@ -23,10 +23,11 @@ data class LaunchResult(
 )
 
 /**
- * Kontrak engine virtual. Implementasi pertama adalah [LocalVirtualEngine]
- * (container lokal jujur, tanpa Work Profile, tanpa root). Kalau AAR
- * BlackBox dipasang di app/libs/, [BlackBoxEngineAdapter] mengambil alih
- * peluncuran penuh.
+ * Kontrak engine virtual. Sejak v1.0.2 engine utamanya adalah BlackBox
+ * ([BlackBoxEngineAdapter], direct call ke BlackBoxCore — AAR dibangun di
+ * CI). [LocalVirtualEngine] tinggal sebagai jalur probe / import satu file
+ * APK: menyalin APK ke ruang virtual lalu memeriksa manifest + DEX-nya
+ * tanpa engine — bukan peluncur clone.
  */
 interface VirtualEngine {
     val engineName: String

@@ -48,21 +48,27 @@ fun HelpScreen(
         ) {
             HelpSection(
                 "Cara kerja virtual space",
-                "MultiClone menyalin APK aplikasi yang kamu pilih ke ruang " +
-                    "virtual privat di dalam penyimpanan MultiClone " +
-                    "(filesDir/virtual_space/<id-clone>/). Tiap clone punya " +
-                    "direktori data dan cache sendiri, jadi akun dan data " +
-                    "tiap clone terpisah. Tidak pakai Work Profile, tidak " +
-                    "pakai root, tidak butuh ADB.",
+                "MultiClone menginstall aplikasi yang kamu pilih ke dalam " +
+                    "virtual space engine BlackBox — base APK beserta " +
+                    "semua split APK-nya disalin engine, jadi aplikasi " +
+                    "App Bundle (WhatsApp, Muse, dsb.) terinstall utuh. " +
+                    "Tiap clone berjalan di bawah user virtual sendiri " +
+                    "(userId 0, 1, 2, ...), jadi akun dan data tiap clone " +
+                    "terpisah. Tidak pakai Work Profile, tidak pakai root, " +
+                    "tidak butuh ADB.",
             )
             HelpSection(
                 "Status engine di build ini",
                 "Engine: ${viewModel.engineName}\n\n" +
-                    "Build ini memakai Container Lokal: APK clone bisa " +
-                    "disalin, diperiksa, dan DEX-nya bisa dimuat di dalam " +
-                    "proses MultiClone. Menjalankan aplikasi sampai tampil " +
-                    "penuh butuh engine BlackBox (native hooks) — lihat " +
-                    "bagian di bawah.",
+                    "Build ini memakai engine BlackBox penuh (NewBlackbox, " +
+                    "ALEX5402, pin 89b59836 + patch split-APK MaxCloner). " +
+                    "Clone diinstall ke dalam virtual space engine dan " +
+                    "diluncurkan langsung dari sana — ketuk ikon clone " +
+                    "untuk membuka aplikasinya.\n\n" +
+                    "Kalau engine gagal start saat aplikasi dibuka, " +
+                    "MultiClone jalan dalam mode terbatas: membuat dan " +
+                    "membuka clone ditolak dengan pesan yang jelas. " +
+                    "Tutup total aplikasi lalu buka lagi.",
             )
             HelpSection(
                 "Batasan jujur — baca dulu",
@@ -85,19 +91,23 @@ fun HelpScreen(
                     "sejenis.",
             )
             HelpSection(
-                "Mengaktifkan engine BlackBox (opsional, lanjutan)",
-                "1. Clone repo ALEX5402/NewBlackbox (Apache-2.0).\n" +
-                    "2. Build modul Bcore jadi AAR (butuh NDK 29.0.13846066).\n" +
-                    "3. Taruh AAR di app/libs/ lalu build ulang MultiClone.\n" +
-                    "4. MultiClone otomatis mendeteksi BlackBox lewat " +
-                    "reflection dan memakai installPackageAsUser + " +
-                    "launchApk untuk peluncuran penuh.\n\n" +
-                    "Detail lengkap: docs/engine/BLACKBOX_INTEGRATION.md " +
-                    "di dalam repo. Catatan: upstream sendiri menulis " +
-                    "stabilitas belum teruji ekstensif dan menyarankan " +
-                    "targetSdk 28 untuk kompatibilitas terbaik — itu " +
-                    "bertabrakan dengan targetSdk 34 MultiClone, jadi " +
-                    "integrasi ini harus diuji per aplikasi.",
+                "Clone lama (dibuat sebelum v1.0.2)",
+                "Clone yang dibuat di v1.0.1/v1.0.2 hanya berupa salinan " +
+                    "file APK di penyimpanan privat, bukan install engine — " +
+                    "jadi TIDAK BISA dibuka lewat engine BlackBox. Kalau " +
+                    "kamu mengetuknya, aplikasi akan menjelaskan bahwa " +
+                    "clone itu perlu dibuat ulang. Hapus clone lama itu " +
+                    "lalu buat baru; clone baru langsung bisa dibuka.",
+            )
+            HelpSection(
+                "Atribusi (open source)",
+                "Engine virtual: NewBlackbox oleh ALEX5402 " +
+                    "(github.com/ALEX5402/NewBlackbox), Apache License 2.0.\n" +
+                    "Patch split-APK: MaxCloner " +
+                    "(github.com/ashiquesheriefofficial-max/MaxCloner), " +
+                    "Apache License 2.0.\n" +
+                    "FreeReflection (tiann/FreeReflection), Apache License 2.0.\n" +
+                    "Atribusi lengkap: file NOTICE di dalam repo MultiClone.",
             )
             HelpSection(
                 "Gratis, tanpa apa-apa",

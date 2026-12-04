@@ -5,37 +5,35 @@ Muse jadi 4 aplikasi — masing-masing login akun berbeda dan data terpisah.
 Pakai **virtual space**, **tanpa Work Profile**, tanpa root, tanpa ADB.
 
 - Package: `com.tonvix.multiclone`
-- Versi: 1.0.0 (versionCode 1)
-- minSdk 26 (Android 8.0) · targetSdk 34 · compileSdk 34
-- Kotlin 2.0.21 + Jetpack Compose only · AGP 8.5.2 · Gradle 8.9 · JDK 17
+- Versi: 1.0.2 (versionCode 3)
+- minSdk 26 (Android 8.0) · targetSdk 28 (syarat engine BlackBox — sideload-only) · compileSdk 34
+- Kotlin 2.0.21 + Jetpack Compose only · AGP 8.5.2 · Gradle 8.9 · JDK 17 (aplikasi) / JDK 21 (engine)
 - **100% gratis**: tanpa paywall, langganan, IAP, iklan, akun, atau server.
   Semua proses cloning lokal di HP.
 
 ## Status jujur (4 Des 2026)
 
-Build ini adalah **v1.0.0 fondasi + container lokal yang jujur**:
+Build ini adalah **v1.0.2 — engine BlackBox terpasang**:
 
 - ✅ Daftar aplikasi terinstall (nama + ikon + versi + ukuran)
 - ✅ Buat banyak clone (WA 1, WA 2, WA 3, Muse 1–4), nama + nomor badge beda
-- ✅ Data tiap clone terpisah (`filesDir/virtual_space/<id-clone>/data|cache|apk`)
-- ✅ Launcher clone di dalam aplikasi (Buka / Hapus / Hapus Data / Hapus Cache)
+- ✅ Data tiap clone terpisah (user virtual BlackBox 0, 1, 2, ...)
+- ✅ Launcher clone di dalam aplikasi (tap ikon = Buka; tekan lama = Hapus / Hapus Data / Hapus Cache)
 - ✅ Info penyimpanan per clone, layar Bantuan dengan batasan jujur
-- ✅ Container lokal memverifikasi APK sungguhan: PackageManager membaca
-  manifest APK clone + DEX dimuat di dalam proses MultiClone
-  (`DexClassLoader`) — bukan shortcut yang membuka aplikasi asli
-- ⚠️ **Peluncuran penuh sampai aplikasi tampil belum bisa di build ini.**
-  Menjalankan Activity aplikasi lain butuh engine virtual dengan native
-  hooks (BlackBox). Tanpa engine itu, tombol Buka menampilkan hasil
-  pemeriksaan container + langkah berikutnya — TIDAK PERNAH diam-diam
-  membuka aplikasi asli.
+- ✅ **Peluncuran penuh: clone dibuka lewat engine BlackBox**
+  (`installPackageAsUser` + `launchApk`) — base APK + semua split
+  disalin engine (patch split-APK MaxCloner), jadi aplikasi App Bundle
+  (WhatsApp, Muse) terinstall utuh. Clone lama v1.0.1/v1.0.2 (hanya
+  salinan file) TIDAK BISA dibuka — harus dibuat ulang, dan aplikasi
+  menjelaskannya dengan jujur, bukan pura-pura jalan.
 - ❌ Tidak ada Work Profile di mana pun di kode (cek: `grep -ri
   "DevicePolicyManager\|createManagedProfile\|work profile" --include=*.kt`).
 
-Engine yang dipilih: **BlackBox — fork maintained ALEX5402/NewBlackbox**
-(upstream FBlackBox terakhir update Apr 2024, jangan pakai). Integrasi
-terdokumentasi lengkap di `docs/engine/BLACKBOX_INTEGRATION.md`, termasuk
-konflik toolchain (NDK 29, targetSdk 28 vs 34, JDK 17 vs 21) dan cara
-memasang AAR Bcore di `app/libs/`.
+Engine: **BlackBox — fork maintained ALEX5402/NewBlackbox**
+(upstream FBlackBox terakhir update Apr 2024, jangan pakai), pin
+`89b59836c66f173756a4ae258cf379a957649820`, + patch split-APK MaxCloner.
+AAR Bcore dibangun di CI dari source (tidak di-commit). Detail lengkap di
+`docs/engine/BLACKBOX_INTEGRATION.md` dan atribusi di file `NOTICE`.
 
 ## Batasan jujur (khusus WhatsApp & Muse)
 
@@ -53,23 +51,24 @@ memasang AAR Bcore di `app/libs/`.
 ## Build
 
 ```bash
-./gradlew assembleDebug -Pandroid.injected.build.abi=arm64-v8a
-# APK: app/build/outputs/apk/debug/app-debug.apk
+# 1. Build engine dulu (butuh JDK 21 + NDK 29) — hasil ke app/libs/:
+./tools/build-bcore.sh
+# 2. Build aplikasi (JDK 17):
+./gradlew assembleDebug
+# APK: app/build/outputs/apk/debug/arm64-v8a/app-arm64-v8a-debug.apk
 ./gradlew lintDebug testDebugUnitTest
 ```
 
 Build utama lewat **GitHub Actions** (`.github/workflows/build.yml`):
-JDK 17 Temurin → lint → unit test → assembleDebug → upload APK artifact.
+JDK 21 → build engine (Bcore AAR + black-reflection JAR) → JDK 17 Temurin
+→ lint → unit test → assembleDebug → upload APK artifact.
 Jangan build di Box — RAM Box tidak cukup untuk kompilasi Kotlin.
 
-## Langkah berikutnya (untuk dapat APK)
+## Repo & rilis
 
-1. Buat repo baru `Rikki53/MultiClone` di GitHub (belum dibuat — `gh` di VM
-   ini belum login).
-2. Push isi folder ini ke `main`.
-3. Buka tab Actions → unduh artifact `MultiClone-debug-apk`.
-4. (Lanjutan) Pasang AAR BlackBox sesuai
-   `docs/engine/BLACKBOX_INTEGRATION.md`, uji WhatsApp + Muse per aplikasi.
+Repo: `Rikki53/MultiClone` (GitHub). APK debug diambil dari tab Actions →
+artifact `MultiClone-debug-apk`. Belum ada GitHub Release — workflow hanya
+menyimpan APK sebagai artifact.
 
 ## Struktur
 
@@ -86,4 +85,5 @@ docs/engine/BLACKBOX_INTEGRATION.md
 .github/workflows/build.yml
 ```
 
-Lisensi engine BlackBox: Apache License 2.0 (FBlackBox/ALEX5402).
+Lisensi engine BlackBox: Apache License 2.0 (ALEX5402/NewBlackbox +
+MaxCloner split patch + FreeReflection) — atribusi lengkap di file `NOTICE`.

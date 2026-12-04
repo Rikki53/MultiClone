@@ -10,6 +10,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // FreeReflection (com.github.tiann) hanya ada di JitPack.
+        maven { url = uri("https://jitpack.io") }
     }
     // Katalog "libs" otomatis dimuat Gradle dari gradle/libs.versions.toml.
     // Jangan buat manual dengan from() lagi — Gradle akan error

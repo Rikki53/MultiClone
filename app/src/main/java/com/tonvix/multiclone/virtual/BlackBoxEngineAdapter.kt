@@ -1,98 +1,182 @@
 package com.tonvix.multiclone.virtual
 
+import android.content.Context
+import android.util.Log
+import com.tonvix.multiclone.MultiCloneApp
 import com.tonvix.multiclone.data.Clone
+import top.niunaijun.blackbox.BlackBoxCore
+import top.niunaijun.blackbox.entity.pm.InstallResult
 import java.io.File
 
 /**
- * Adapter ke BlackBox Core (ALEX5402/NewBlackbox) — SEMUA akses lewat
- * reflection, supaya aplikasi tetap bisa compile dan jalan TANPA AAR.
+ * Adapter ke BlackBox Core (ALEX5402/NewBlackbox) — DIRECT CALL, bukan
+ * reflection. AAR Bcore adalah dependency compile-time (dibangun di CI
+ * dari repo NewBlackbox, lihat .github/workflows/build.yml), jadi
+ * pemanggilan langsung lebih andal daripada reflection: salah ketik nama
+ * method ketahuan saat compile, bukan diam-diam gagal saat runtime.
  *
- * API yang dipakai (dari Docs.md NewBlackbox, commit 89b59836):
- * - BlackBoxCore.get().installPackageAsUser(File apkFile, int userId)
- *   -> InstallResult { isSuccess(), getPackageName(), getErrorMessage() }
- * - BlackBoxCore.get().uninstallPackage(String packageName, int userId)
- * - BlackBoxCore.get().clearAppData(String packageName, int userId)
- * - BlackBoxCore.get().isAppInstalled(String packageName, int userId)
- * - Peluncuran: launchApk(String, int) bila ada di commit yang dipakai,
- *   fallback ke startVirtualProcess(String, int).
+ * API yang dipakai (NewBlackbox, pin 89b59836):
+ * - BlackBoxCore.get().installPackageAsUser(String, int) -> InstallResult
+ *   (clone aplikasi terinstall di host berdasarkan nama paket; engine
+ *   menyalin base + semua split — patch MaxCloner, lihat tools/)
+ * - BlackBoxCore.get().installPackageAsUser(File, int) -> InstallResult
+ *   (install satu file APK — jalur import file tunggal)
+ * - BlackBoxCore.get().launchApk(String, int) -> boolean
+ * - BlackBoxCore.get().isInstalled(String, int) -> boolean
+ * - BlackBoxCore.get().uninstallPackageAsUser(String, int)
+ * - BlackBoxCore.get().clearPackage(String, int)  (hapus data)
+ * - BlackBoxCore.get().stopPackage(String, int)   (matikan proses)
  *
- * CARA AKTIF: build AAR Bcore dari repo NewBlackbox, taruh di app/libs/
- * (lihat docs/engine/BLACKBOX_INTEGRATION.md). Tanpa AAR, [status] adalah
- * NOT_INSTALLED dan peluncuran dialihkan ke [LocalVirtualEngine].
+ * Semua panggilan dibungkus try/catch dan TIDAK PERNAH melempar keluar:
+ * kalau engine gagal start ([MultiCloneApp.engineInitError] non-null),
+ * setiap method mengembalikan hasil gagal yang jelas (degraded mode).
  */
-class BlackBoxEngineAdapter {
-
-    override fun toString(): String = "BlackBoxEngineAdapter"
+class BlackBoxEngineAdapter(private val context: Context) {
 
     val engineName: String = "BlackBox (NewBlackbox / ALEX5402)"
 
     val status: EngineStatus
-        get() = if (isPresent()) EngineStatus.READY else EngineStatus.NOT_INSTALLED
+        get() = if (MultiCloneApp.engineInitError == null) {
+            EngineStatus.READY
+        } else {
+            EngineStatus.ERROR
+        }
 
-    fun isPresent(): Boolean = runCatching {
-        Class.forName("top.niunaijun.blackbox.BlackBoxCore")
-        true
-    }.getOrDefault(false)
+    /** AAR adalah dependency compile-time — kelas BlackBoxCore selalu ada. */
+    fun isPresent(): Boolean = true
 
-    private fun coreInstance(): Any? = runCatching {
-        val clazz = Class.forName("top.niunaijun.blackbox.BlackBoxCore")
-        clazz.getMethod("get").invoke(null)
-    }.getOrNull()
+    /** Engine sudah init dengan benar (doAttachBaseContext + doCreate OK). */
+    fun isReady(): Boolean = MultiCloneApp.engineInitError == null
 
-    fun installClone(apkFile: File, virtualUserId: Int): Boolean {
-        val core = coreInstance() ?: return false
-        return runCatching {
-            val result = core.javaClass
-                .getMethod("installPackageAsUser", File::class.java, Int::class.javaPrimitiveType)
-                .invoke(core, apkFile, virtualUserId)
-            // InstallResult.isSuccess()
-            result?.javaClass?.getMethod("isSuccess")?.invoke(result) as? Boolean ?: false
-        }.getOrDefault(false)
-    }
+    /** Alasan engine gagal start, atau null kalau engine sehat. */
+    private fun engineDown(): String? = MultiCloneApp.engineInitError
 
-    fun launchClone(clone: Clone): LaunchResult {
-        val core = coreInstance()
-            ?: return LaunchResult(false, "BlackBox tidak ditemukan", "AAR BlackBox belum dipasang di app/libs/.")
-        return runCatching {
-            // Coba launchApk dulu, lalu startVirtualProcess sebagai fallback.
-            val launched = tryLaunch(core, "launchApk", clone)
-                ?: tryLaunch(core, "startVirtualProcess", clone)
-                ?: false
-            if (launched) {
-                LaunchResult(true, "Clone diluncurkan", "${clone.displayName} berjalan di virtual space BlackBox.")
-            } else {
-                LaunchResult(
-                    false,
-                    "BlackBox menolak peluncuran",
-                    "Engine mengembalikan false untuk ${clone.packageName}. " +
-                        "Lihat logcat (tag BlackBox) untuk detailnya.",
-                )
+    /**
+     * userId kosong pertama (0..9) untuk paket ini.
+     * @return userId 0..9, -1 kalau sudah 10 clone (penuh),
+     *         -2 kalau virtual space tidak bisa diperiksa (error).
+     */
+    fun firstFreeUserId(packageName: String): Int {
+        if (engineDown() != null) return -2
+        return try {
+            for (userId in 0..9) {
+                if (!BlackBoxCore.get().isInstalled(packageName, userId)) {
+                    return userId
+                }
             }
-        }.getOrElse { e ->
-            LaunchResult(false, "Gagal memanggil BlackBox", "Reflection error: ${e.message}")
+            -1
+        } catch (e: Throwable) {
+            Log.w(TAG, "firstFreeUserId gagal", e)
+            -2
         }
     }
 
-    private fun tryLaunch(core: Any, methodName: String, clone: Clone): Boolean? {
+    fun isInstalled(packageName: String, userId: Int): Boolean {
+        if (engineDown() != null) return false
         return runCatching {
-            val method = core.javaClass.getMethod(
-                methodName,
-                String::class.java,
-                Int::class.javaPrimitiveType,
-            )
-            method.invoke(core, clone.packageName, 0) as? Boolean
-        }.getOrNull()
+            BlackBoxCore.get().isInstalled(packageName, userId)
+        }.getOrDefault(false)
     }
 
-    fun uninstallClone(packageName: String, virtualUserId: Int): Boolean {
-        val core = coreInstance() ?: return false
+    /**
+     * Install aplikasi yang sudah terinstall di host. Engine yang menyalin
+     * base APK + semua split (patch MaxCloner) dan mengekstrak native lib
+     * dari tiap split — pemanggil tidak perlu menyalin APK sendiri.
+     */
+    fun installFromHost(packageName: String, userId: Int): InstallResult {
+        engineDown()?.let {
+            return InstallResult().installError("Engine belum siap: $it")
+        }
         return runCatching {
-            core.javaClass.getMethod(
-                "uninstallPackage",
-                String::class.java,
-                Int::class.javaPrimitiveType,
-            ).invoke(core, packageName, virtualUserId)
+            BlackBoxCore.get().installPackageAsUser(packageName, userId)
+        }.getOrElse { e ->
+            InstallResult().installError("Install gagal: ${e.message}")
+        }
+    }
+
+    /** Install satu file APK (jalur import file tunggal, bukan dari host). */
+    fun installApk(apkFile: File, userId: Int): InstallResult {
+        engineDown()?.let {
+            return InstallResult().installError("Engine belum siap: $it")
+        }
+        return runCatching {
+            BlackBoxCore.get().installPackageAsUser(apkFile, userId)
+        }.getOrElse { e ->
+            InstallResult().installError("Install gagal: ${e.message}")
+        }
+    }
+
+    /** Luncurkan clone. TIDAK PERNAH membuka aplikasi asli secara diam-diam. */
+    fun launchClone(clone: Clone): LaunchResult {
+        engineDown()?.let {
+            return LaunchResult(
+                false,
+                "Engine virtual belum siap",
+                "BlackBox gagal start: $it",
+            )
+        }
+        return runCatching {
+            if (BlackBoxCore.get().launchApk(clone.packageName, clone.userId)) {
+                LaunchResult(
+                    true,
+                    "Clone diluncurkan",
+                    "${clone.displayName} berjalan di virtual space BlackBox.",
+                )
+            } else {
+                LaunchResult(
+                    false,
+                    "Clone tidak bisa dibuka",
+                    "Engine menolak peluncuran ${clone.packageName} " +
+                        "(userId ${clone.userId}). Coba Hapus Data clone " +
+                        "lalu buka lagi.",
+                )
+            }
+        }.getOrElse { e ->
+            LaunchResult(false, "Gagal memanggil BlackBox", "Error: ${e.message}")
+        }
+    }
+
+    /** Hentikan proses clone lalu hapus install-nya dari engine. */
+    fun uninstall(packageName: String, userId: Int): Boolean {
+        if (engineDown() != null) return false
+        return runCatching {
+            BlackBoxCore.get().stopPackage(packageName, userId)
+            BlackBoxCore.get().uninstallPackageAsUser(packageName, userId)
+            !BlackBoxCore.get().isInstalled(packageName, userId)
+        }.getOrDefault(false)
+    }
+
+    /** Hapus semua data clone (setara "Hapus Data" di pengaturan). */
+    fun clearData(packageName: String, userId: Int): Boolean {
+        if (engineDown() != null) return false
+        return runCatching {
+            BlackBoxCore.get().clearPackage(packageName, userId)
             true
         }.getOrDefault(false)
+    }
+
+    /**
+     * Hapus cache clone saja. NewBlackbox tidak punya API cache-only —
+     * hapus langsung isi direktori cache engine untuk clone ini.
+     * Rumus path sama seperti yang dipakai BEnvironment — sengaja tidak
+     * memanggil BEnvironment langsung supaya build tidak bergantung pada
+     * kelas internal Bcore yang bisa berubah nama saat AAR di-minify.
+     */
+    fun clearCache(packageName: String, userId: Int): Boolean {
+        if (engineDown() != null) return false
+        return runCatching {
+            val cacheDir = engineDataCacheDir(packageName, userId)
+            cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun engineDataCacheDir(packageName: String, userId: Int): File {
+        val dataDir = context.cacheDir.parentFile ?: context.filesDir
+        return File(dataDir, "blackbox/data/user/$userId/$packageName/cache")
+    }
+
+    companion object {
+        private const val TAG = "BlackBoxEngine"
     }
 }

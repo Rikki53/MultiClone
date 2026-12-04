@@ -3,6 +3,7 @@ package com.tonvix.multiclone.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.tonvix.multiclone.MultiCloneApp
 import com.tonvix.multiclone.data.Clone
 import com.tonvix.multiclone.data.CloneStore
 import com.tonvix.multiclone.data.InstalledApp
@@ -10,7 +11,6 @@ import com.tonvix.multiclone.data.InstalledAppsRepository
 import com.tonvix.multiclone.virtual.BlackBoxEngineAdapter
 import com.tonvix.multiclone.virtual.CloneLauncher
 import com.tonvix.multiclone.virtual.EngineStatus
-import com.tonvix.multiclone.virtual.LocalVirtualEngine
 import com.tonvix.multiclone.virtual.VirtualSpaceManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,7 +27,7 @@ class CloneViewModel(application: Application) : AndroidViewModel(application) {
     private val context = application.applicationContext
     private val store = CloneStore(context)
     private val space = VirtualSpaceManager(context)
-    private val blackBox = BlackBoxEngineAdapter()
+    private val blackBox = BlackBoxEngineAdapter(context)
 
     val clones: StateFlow<List<Clone>> = store.clones.stateIn(
         viewModelScope,
@@ -49,11 +49,7 @@ class CloneViewModel(application: Application) : AndroidViewModel(application) {
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
     val engineStatus: EngineStatus = blackBox.status
-    val engineName: String = if (blackBox.isPresent()) {
-        blackBox.engineName
-    } else {
-        LocalVirtualEngine(context).engineName
-    }
+    val engineName: String = blackBox.engineName
 
     init {
         refreshCloneSizes()
@@ -75,35 +71,61 @@ class CloneViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Buat clone baru dari aplikasi terinstall. Bisa berkali-kali (WA 1, 2, 3…). */
+    /**
+     * Buat clone baru dari aplikasi terinstall. Bisa berkali-kali (WA 1, 2, 3…).
+     *
+     * Alur utama (engine): cari userId kosong pertama untuk paket itu
+     * (0..9, cek isInstalled) lalu installPackageAsUser(packageName, userId)
+     * — ENGINE yang menyalin base APK + semua split (patch MaxCloner).
+     * Salinan APK lama di filesDir/virtual_space hanya dipertahankan sebagai
+     * jalur import file tunggal, bukan untuk clone dari aplikasi terinstall.
+     */
     fun createClone(app: InstalledApp) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
+                if (!blackBox.isReady()) {
+                    _statusMessage.value =
+                        "Engine virtual belum siap: " +
+                            (MultiCloneApp.engineInitError ?: "BlackBox gagal start.") +
+                            " Clone tidak bisa dibuat."
+                    return@launch
+                }
                 val existing = store.snapshot()
                 val number = space.nextCloneNumber(existing, app.packageName)
-                val id = UUID.randomUUID().toString()
-                val sha = space.copyApkIntoSpace(app.sourceApkPath, app.splitApkPaths, id)
+                val displayName = space.cloneDisplayName(app.label, number)
+                val userId = blackBox.firstFreeUserId(app.packageName)
+                if (userId == -2) {
+                    _statusMessage.value =
+                        "Tidak bisa memeriksa virtual space untuk ${app.label}. " +
+                            "Coba tutup total aplikasi lalu buka lagi."
+                    return@launch
+                }
+                if (userId < 0) {
+                    _statusMessage.value =
+                        "Sudah 10 clone untuk ${app.label} (batas userId 0–9). " +
+                            "Hapus satu clone dulu."
+                    return@launch
+                }
+                val result = blackBox.installFromHost(app.packageName, userId)
+                if (!result.success) {
+                    _statusMessage.value =
+                        "Gagal membuat $displayName: ${result.msg ?: "Install engine gagal."}"
+                    return@launch
+                }
                 val clone = Clone(
-                    id = id,
+                    id = UUID.randomUUID().toString(),
                     packageName = app.packageName,
                     appLabel = app.label,
                     number = number,
-                    displayName = space.cloneDisplayName(app.label, number),
+                    displayName = displayName,
                     versionName = app.versionName,
-                    apkSha256 = sha,
+                    apkSha256 = null,
                     createdAtMillis = System.currentTimeMillis(),
+                    userId = userId,
                 )
-                // Verifikasi container: APK harus bisa dibaca PackageManager.
-                // Alasan gagal yang sebenarnya ditampilkan, bukan pesan generik.
-                val probe = LocalVirtualEngine(context).probeApk(space.cloneApkFile(id))
-                if (probe.packageName == null) {
-                    space.deleteClone(id)
-                    _statusMessage.value = "Gagal membuat ${clone.displayName}: ${probe.error ?: "APK tidak lolos pemeriksaan container."}"
-                    return@launch
-                }
                 store.add(clone)
                 refreshCloneSizes()
-                _statusMessage.value = "${clone.displayName} dibuat. Data tersimpan terpisah di virtual space."
+                _statusMessage.value = "$displayName dibuat. Ketuk ikonnya untuk membuka."
             }.onFailure { e ->
                 _statusMessage.value = "Gagal membuat clone: ${e.message}"
             }
@@ -112,8 +134,7 @@ class CloneViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openClone(clone: Clone) {
         viewModelScope.launch(Dispatchers.IO) {
-            val apkFile = space.cloneApkFile(clone.id)
-            val result = CloneLauncher.launch(context, clone, apkFile)
+            val result = CloneLauncher.launch(context, clone)
             if (result.success) {
                 store.update(clone.copy(lastLaunchedAtMillis = System.currentTimeMillis()))
             } else {
@@ -126,6 +147,10 @@ class CloneViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteClone(clone: Clone) {
         viewModelScope.launch(Dispatchers.IO) {
+            // Hapus dari engine dulu (clone engine), lalu catatan + sisa file lama.
+            if (blackBox.isReady()) {
+                blackBox.uninstall(clone.packageName, clone.userId)
+            }
             store.remove(clone.id)
             space.deleteClone(clone.id)
             refreshCloneSizes()
@@ -135,7 +160,12 @@ class CloneViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearCloneData(clone: Clone) {
         viewModelScope.launch(Dispatchers.IO) {
-            val ok = space.clearData(clone.id)
+            val ok = if (blackBox.isReady()) {
+                blackBox.clearData(clone.packageName, clone.userId)
+            } else {
+                // Clone lama (hanya salinan file): bersihkan direktori lokal.
+                space.clearData(clone.id)
+            }
             refreshCloneSizes()
             _statusMessage.value = if (ok) "Data ${clone.displayName} dibersihkan." else "Gagal membersihkan data."
         }
@@ -143,7 +173,11 @@ class CloneViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearCloneCache(clone: Clone) {
         viewModelScope.launch(Dispatchers.IO) {
-            val ok = space.clearCache(clone.id)
+            val ok = if (blackBox.isReady()) {
+                blackBox.clearCache(clone.packageName, clone.userId)
+            } else {
+                space.clearCache(clone.id)
+            }
             refreshCloneSizes()
             _statusMessage.value = if (ok) "Cache ${clone.displayName} dibersihkan." else "Gagal membersihkan cache."
         }

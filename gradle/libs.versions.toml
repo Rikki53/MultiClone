@@ -10,6 +10,14 @@ datastorePreferences = "1.1.1"
 kotlinxSerializationJson = "1.7.2"
 kotlinxCoroutines = "1.8.1"
 junit = "4.13.2"
+# v1.0.2: dependensi transitif AAR Bcore (NewBlackbox) — AAR tidak membawa
+# dependensi transitifnya, jadi aplikasi harus mendeklarasikannya sendiri.
+# Versi sama persis dengan Bcore/build.gradle (NewBlackbox pin 89b59836).
+appcompat = "1.2.0"
+constraintlayout = "2.2.0"
+material = "1.3.0"
+toml4j = "0.7.2"
+freeReflection = "3.2.2"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -26,6 +34,12 @@ compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling
 compose-material3 = { group = "androidx.compose.material3", name = "material3" }
 compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+# Dependensi transitif Bcore — lihat catatan [versions] di atas.
+androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
+androidx-constraintlayout = { group = "androidx.constraintlayout", name = "constraintlayout", version.ref = "constraintlayout" }
+material = { group = "com.google.android.material", name = "material", version.ref = "material" }
+toml4j = { group = "com.moandjiezana.toml", name = "toml4j", version.ref = "toml4j" }
+free-reflection = { group = "com.github.tiann", name = "FreeReflection", version.ref = "freeReflection" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

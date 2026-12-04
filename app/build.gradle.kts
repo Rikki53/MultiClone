@@ -12,7 +12,11 @@ android {
     defaultConfig {
         applicationId = "com.tonvix.multiclone"
         minSdk = 26
-        targetSdk = 34
+        // v1.0.2: targetSdk 28 adalah SYARAT engine BlackBox — NewBlackbox
+        // sendiri menargetkan 28 dan hook hidden-API-nya mengandalkannya.
+        // Konsekuensi: sideload-only, tidak akan pernah ke Play Store.
+        // (Keputusan user, 4 Des 2026.)
+        targetSdk = 28
         versionCode = 3
         versionName = "1.0.2"
 
@@ -20,6 +24,23 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+    }
+
+    splits {
+        abi {
+            // HP target arm64 — APK per-ABI supaya ukuran tetap kecil
+            // (engine membawa .so native; universal APK jadi besar).
+            isEnable = true
+            reset()
+            include("arm64-v8a")
+            isUniversalApk = false
+        }
+    }
+
+    lint {
+        // targetSdk 28 memang di bawah syarat Play Store — sengaja
+        // (lihat targetSdk di atas), jadi abaikan peringatan ini.
+        disable += "ExpiredTargetSdkVersion"
     }
 
     buildTypes {
@@ -45,6 +66,11 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+        jniLibs {
+            // Engine Bcore memakai legacy packaging untuk libblackbox.so —
+            // samakan supaya engine menemukan .so-nya seperti yang diharapkan.
+            useLegacyPackaging = true
+        }
     }
     // arm64 dulu saat iterasi (HP target: Redmi Note 12 Pro 5G, arm64).
     // APK universal hanya untuk rilis akhir.
@@ -65,11 +91,22 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
 
-    // Engine virtual penuh (BlackBox / NewBlackbox) — OPSIONAL.
-    // Taruh AAR hasil build Bcore di app/libs/ (lihat
-    // docs/engine/BLACKBOX_INTEGRATION.md). Kalau folder kosong, baris ini
-    // tidak menambah dependency apa pun dan aplikasi tetap build.
-    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar"))))
+    // Engine virtual penuh (BlackBox / NewBlackbox) — WAJIB sejak v1.0.2.
+    // AAR Bcore + JAR black-reflection dibangun di CI dari repo NewBlackbox
+    // (lihat .github/workflows/build.yml) dan ditaruh di app/libs/.
+    // Tanpa keduanya di folder ini, build GAGAL (direct call ke BlackBoxCore).
+    // Build lokal: jalankan tools/build-bcore.sh atau ikuti
+    // docs/engine/BLACKBOX_INTEGRATION.md. AAR tidak di-commit (.gitignore).
+    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
+
+    // Dependensi transitif Bcore (AAR tidak membawanya — lihat
+    // gradle/libs.versions.toml). Tanpa ini R8/lint gagal di kelas
+    // me.weishu.reflection.Reflection dan top.niunaijun.blackreflection.*.
+    implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.constraintlayout)
+    implementation(libs.material)
+    implementation(libs.toml4j)
+    implementation(libs.free.reflection)
 
     testImplementation(libs.junit)
 }

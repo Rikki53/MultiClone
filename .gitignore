@@ -17,6 +17,8 @@ release.keystore
 # BlackBox engine AAR (besar, hasil build dari repo NewBlackbox).
 # Lihat docs/engine/BLACKBOX_INTEGRATION.md — AAR tidak ikut di-commit.
 app/libs/*.aar
+# JAR black-reflection (modul NewBlackbox) — juga hasil build, bukan commit.
+app/libs/*.jar
 
 # OS / editor
 .DS_Store

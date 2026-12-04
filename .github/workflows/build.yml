@@ -3,6 +3,17 @@ name: CI & Debug Build
 # Build debug APK MultiClone di GitHub Actions.
 # JANGAN build di Box — RAM Box tidak cukup untuk kompilasi Kotlin
 # (pelajaran ChordWave: build Box gagal 5x OOM; Actions yang sukses).
+#
+# v1.0.2: engine BlackBox dibangun DULU di job ini, baru APK-nya:
+#   1. JDK 21: clone ALEX5402/NewBlackbox di commit yang di-pin,
+#      terapkan patch split-APK MaxCloner (tools/patch-bcore-split.py),
+#      build :Bcore:assembleRelease dengan gradlew repo itu
+#      (Gradle 8.14.5, NDK 29.0.13846066, compileSdk 35).
+#      AAR -> app/libs/bcore-release.aar.
+#   2. JDK 21: build :black-reflection:jar -> app/libs/black-reflection.jar
+#      (AAR tidak membawa modul ini, tapi Bcore membutuhkannya saat runtime).
+#   3. JDK 17: build APK MultiClone (AGP 8.5.2, targetSdk 28).
+# AAR/JAR tidak di-commit (.gitignore) — selalu dibangun fresh di CI.
 on:
   push:
     branches: [main, master]
@@ -17,11 +28,92 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Build engine native (ndk-build) adalah bagian lambat — beri waktu.
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17 (Temurin)
+      # JDK 21 untuk build engine (Bcore butuh Java 21).
+      - name: Set up JDK 21 (Temurin, untuk engine)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # `sdkmanager` TIDAK ada di PATH runner — path lengkapnya di
+      # $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager; install
+      # cmdline-tools dulu kalau belum ada. Install API 35 + NDK 29
+      # (Bcore, compileSdk 35 + ndkVersion pin) dan API 34 (aplikasi).
+      - name: Install Android SDKs (API 34 + 35 + NDK 29)
+        timeout-minutes: 15
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/lib/android-sdk}"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$ANDROID_HOME/cmdline-tools/bin/sdkmanager"
+          fi
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "cmdline-tools not found — installing them."
+            mkdir -p "$ANDROID_HOME/cmdline-tools"
+            cd "$RUNNER_TEMP"
+            curl -L --retry 3 --retry-delay 5 --max-time 300 \
+              -o cmdline-tools.zip \
+              https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip
+            unzip -q cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
+            mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          echo "sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-34" "platforms;android-35" "ndk;29.0.13846066"
+          ls "$ANDROID_HOME/platforms/"
+          ls "$ANDROID_HOME/ndk/"
+
+      # Clone di commit yang di-pin, terapkan patch split-APK MaxCloner.
+      # Script patch memverifikasi dirinya sendiri (file byte-identik +
+      # baris AntiDetection) dan gagal non-zero kalau patch tidak cocok.
+      - name: Clone NewBlackbox + apply split patch
+        run: |
+          git clone https://github.com/ALEX5402/NewBlackbox.git newblackbox
+          cd newblackbox
+          git checkout 89b59836c66f173756a4ae258cf379a957649820
+          cd "$GITHUB_WORKSPACE"
+          python3 tools/patch-bcore-split.py newblackbox
+
+      # Build AAR memakai gradlew repo itu sendiri (Gradle 8.14.5,
+      # AGP 8.13.2) di bawah JDK 21. Native build (ndk-build, arm64 +
+      # armeabi-v7a) adalah bagian lambat — timeout 20 menit fail-fast.
+      - name: Build Bcore AAR (JDK 21, Gradle 8.14.5)
+        timeout-minutes: 20
+        run: |
+          cd newblackbox
+          chmod +x gradlew
+          ./gradlew :Bcore:assembleRelease --console=plain --stacktrace
+          ls -la Bcore/build/outputs/aar/
+          test -f Bcore/build/outputs/aar/Bcore-release.aar
+
+      # Bcore mereferensikan modul black-reflection saat runtime, tapi AAR
+      # tidak membundelnya — modul java-library ini menghasilkan JAR.
+      - name: Build black-reflection JAR (JDK 21, Gradle 8.14.5)
+        timeout-minutes: 10
+        run: |
+          cd newblackbox
+          ./gradlew :black-reflection:jar --console=plain --stacktrace
+          ls -la black-reflection/build/libs/
+          test -f black-reflection/build/libs/black-reflection.jar
+
+      - name: Copy engine AAR + black-reflection JAR into MultiClone
+        run: |
+          mkdir -p app/libs
+          cp newblackbox/Bcore/build/outputs/aar/Bcore-release.aar app/libs/bcore-release.aar
+          cp newblackbox/black-reflection/build/libs/black-reflection.jar app/libs/black-reflection.jar
+          echo "--- app/libs ---"
+          ls -la app/libs/
+
+      # --- build aplikasi (tetap JDK 17 / AGP 8.5.2) ---
+      - name: Set up JDK 17 (Temurin, untuk aplikasi)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -56,5 +148,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: MultiClone-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          # ABI split arm64-v8a (lihat app/build.gradle.kts) — output APK
+          # ada di subfolder per-ABI, bukan langsung di debug/.
+          path: app/build/outputs/apk/debug/arm64-v8a/app-arm64-v8a-debug.apk
           if-no-files-found: error

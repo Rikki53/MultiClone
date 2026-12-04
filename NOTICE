@@ -1,0 +1,30 @@
+MultiClone — NOTICE
+
+MultiClone is free software, 100% gratis (no paywall, no subscription,
+no in-app purchase, no ads). It integrates the following open-source
+components, each under the Apache License, Version 2.0. A copy of the
+license is available at https://www.apache.org/licenses/LICENSE-2.0.
+
+1. NewBlackbox (virtual engine, Bcore)
+   Source: https://github.com/ALEX5402/NewBlackbox
+   Pinned commit: 89b59836c66f173756a4ae258cf379a957649820
+   License: Apache License 2.0
+   The Bcore AAR is built from source in CI (see .github/workflows/build.yml)
+   and is NOT committed to this repository.
+
+2. MaxCloner split-APK patch (4 files in tools/bcore-split-patch/)
+   Source: https://github.com/ashiquesheriefofficial-max/MaxCloner
+   License: Apache License 2.0
+   Files: BEnvironment.java, CopyExecutor.java, PackageManagerCompat.java,
+   BActivityThread.java — verbatim copies of MaxCloner's split-APK support,
+   applied over the NewBlackbox sources at build time.
+   Modification: the host package /data/data/com.tonvix.multiclone is added
+   to the hidden-paths list in Bcore/src/main/cpp/Utils/AntiDetection.cpp.
+
+3. FreeReflection (hidden-API bypass, used by the engine)
+   Source: https://github.com/tiann/FreeReflection (com.github.tiann:FreeReflection 3.2.2)
+   License: Apache License 2.0
+
+4. black-reflection (part of NewBlackbox, built as a JAR in CI)
+   Source: https://github.com/ALEX5402/NewBlackbox (module black-reflection)
+   License: Apache License 2.0

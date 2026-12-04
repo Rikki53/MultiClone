@@ -1,7 +1,8 @@
-# VERIFIKASI — MultiClone v1.0.0
+# VERIFIKASI — MultiClone v1.0.0 → v1.0.2
 
 Daftar per item (skill `verify_every_item`): tiap item dicek sendiri-sendiri,
-tidak ada klaim "selesai" tanpa bukti. Diperbarui 4 Des 2026.
+tidak ada klaim "selesai" tanpa bukti. Diperbarui 4 Des 2026 (v1.0.2: engine
+BlackBox terpasang — lihat §9).
 
 ## 1. Proyek Android baru di ~/workspace/multiclone/
 
@@ -22,7 +23,7 @@ tidak ada klaim "selesai" tanpa bukti. Diperbarui 4 Des 2026.
 |---|---|
 | FBlackBox/BlackBox (upstream) | ❌ TIDAK dipakai — push terakhir 12 Apr 2024, targetSdk 30, Android 5–12 |
 | ALEX5402/NewBlackbox | ✅ Dipilih sebagai jalur engine penuh. Verifikasi: repo ada (HEAD `89b59836`), README + Docs.md dibaca 4 Des 2026. Android 5–14+, AGP 8.13.2, NDK 29.0.13846066. API `installPackageAsUser(File, int)` terkonfirmasi dari Docs.md |
-| BlackBox TIDAK di-vendor di build ini | ✅ Jujur didokumentasikan — AAR Bcore besar + butuh NDK 29 + konflik targetSdk 28 vs 34 + JDK 17 vs 21 (lihat `docs/engine/BLACKBOX_INTEGRATION.md`) |
+| BlackBox TERPASANG di v1.0.2 | ✅ Engine dibangun di CI dari source (pin `89b59836c66f173756a4ae258cf379a957649820` + patch split MaxCloner). AAR/JAR tidak di-commit. targetSdk 28 (syarat engine, sideload-only). Lihat `docs/engine/BLACKBOX_INTEGRATION.md` + §9 di bawah |
 | Container virtual jujur tanpa BlackBox | ✅ `LocalVirtualEngine`: salin APK ke ruang virtual, `PackageManager.getPackageArchiveInfo`, DEX dimuat via `DexClassLoader` di dalam proses MultiClone. BUKAN shortcut buka aplikasi asli |
 | Tanpa Work Profile | ✅ grep `DevicePolicyManager|createManagedProfile|isManagedProfile|DeviceAdminReceiver` = KOSONG. Kata "Work Profile" hanya muncul di teks "tanpa Work Profile" |
 | Tanpa root / tanpa ADB di kode | ✅ grep root/ADB = kosong (satu-satunya hit adalah false positive `TIRAMISU` dari pola `su\b`) |
@@ -104,3 +105,15 @@ seperti pelajaran ChordWave (build Box gagal, Actions sukses).
 - `apt-get update` macet >10 menit lewat proxy → dibatalkan, diganti
   download langsung Temurin 17 + Android cmdline-tools (cepat lewat proxy).
 - Hasil percobaan build lokal: lihat bagian 6 di atas.
+
+## 9. Integrasi engine BlackBox (v1.0.2, 4 Des 2026)
+
+| Item | Hasil |
+|---|---|
+| Pin NewBlackbox `89b59836c66f173756a4ae258cf379a957649820` | ✅ Diverifikasi dari source: API `installPackageAsUser(String/File, int)`, `launchApk(String, int)`, `isInstalled`, `clearPackage`, `stopPackage`, `uninstallPackageAsUser` ada di `BlackBoxCore.java` commit tersebut |
+| Patch split-APK MaxCloner (4 file + AntiDetection) | ✅ File disalin verbatim dari MaxCloner (via CloneX, tanpa branding CloneX di dalam file Java); `CopyExecutor` menyalin split dari `hostInfo.splitSourceDirs`; `BActivityThread` dexPath = base + splits; anchor AntiDetection `/data/data/top.niunaijun.blackboxa` ada di upstream |
+| CI membangun AAR + JAR | ⏳ Dibuktikan run Actions (lihat laporan build): `:Bcore:assembleRelease` (JDK 21, NDK 29.0.13846066) + `:black-reflection:jar` → `app/libs/` |
+| targetSdk 28 | ✅ `app/build.gradle.kts`; lint `ExpiredTargetSdkVersion` di-disable; sideload-only |
+| Direct call (bukan reflection) | ✅ `MultiCloneApp` (`doAttachBaseContext` + `doCreate`) + `BlackBoxEngineAdapter` memanggil `BlackBoxCore` langsung; degraded mode via `engineInitError` |
+| Clone baru bisa diluncurkan | ⏳ Hanya bisa dibuktikan di HP (butuh install + tap Buka); CI hanya memverifikasi APK ter-build + terverifikasi androguard |
+| Clone lama v1.0.1/v1.0.2 | ✅ Ditangani jujur: `CloneLauncher` cek `isInstalled` → layar "Clone lama perlu dibuat ulang", tidak pura-pura jalan |
