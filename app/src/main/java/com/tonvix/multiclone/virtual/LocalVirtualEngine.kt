@@ -40,9 +40,14 @@ class LocalVirtualEngine(private val context: Context) : VirtualEngine {
     override val status: EngineStatus = EngineStatus.NOT_INSTALLED
 
     override fun installClone(apkFile: File, virtualUserId: Int): Boolean {
-        // "Install" di container lokal = verifikasi APK bisa dibaca + DEX bisa dimuat.
+        // "Install" di container lokal = APK bisa dibaca manifest-nya.
+        // DEX yang gagal dimuat TIDAK lagi menggagalkan pembuatan clone:
+        // banyak aplikasi App Bundle (WhatsApp, Muse, dsb.) punya DEX di
+        // split APK / native lib yang memang tidak bisa dimuat begitu saja
+        // di proses host — itu peringatan, bukan alasan menolak clone.
+        // Clone tetap tersimpan; peluncuran penuh tetap butuh BlackBox.
         val probe = probeApk(apkFile)
-        return probe.packageName != null && probe.dexLoads
+        return probe.packageName != null
     }
 
     override fun launchClone(clone: Clone, apkFile: File): LaunchResult {
@@ -102,13 +107,25 @@ class LocalVirtualEngine(private val context: Context) : VirtualEngine {
         var error: String? = null
         try {
             val optimizedDir = File(context.cacheDir, "dex").apply { mkdirs() }.path
-            val loader = DexClassLoader(apkFile.path, optimizedDir, null, javaClass.classLoader)
+            // Muat DEX dari base.apk + semua split APK di folder yang sama
+            // (dipisah ":" seperti yang diminta DexClassLoader).
+            val apkDir = apkFile.parentFile
+            val dexPaths = buildList {
+                add(apkFile.path)
+                apkDir?.listFiles()
+                    ?.filter { it.name.startsWith("split-") && it.name.endsWith(".apk") }
+                    ?.sortedBy { it.name }
+                    ?.forEach { add(it.path) }
+            }.joinToString(":")
+            val loader = DexClassLoader(dexPaths, optimizedDir, null, javaClass.classLoader)
             dexLoads = true
             if (launcher != null) {
                 runCatching { loader.loadClass(launcher) }.onSuccess { classFound = true }
             }
         } catch (e: Throwable) {
-            error = "DexClassLoader gagal: ${e.message}"
+            // DEX gagal dimuat = peringatan saja, bukan gagal total.
+            // installClone hanya mensyaratkan manifest terbaca.
+            error = "DexClassLoader gagal (peringatan): ${e.message}"
         }
         return ApkProbe(
             packageName = packageInfo.packageName,

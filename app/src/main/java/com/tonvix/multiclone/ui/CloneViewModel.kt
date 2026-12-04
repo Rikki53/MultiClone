@@ -82,7 +82,7 @@ class CloneViewModel(application: Application) : AndroidViewModel(application) {
                 val existing = store.snapshot()
                 val number = space.nextCloneNumber(existing, app.packageName)
                 val id = UUID.randomUUID().toString()
-                val sha = space.copyApkIntoSpace(app.sourceApkPath, id)
+                val sha = space.copyApkIntoSpace(app.sourceApkPath, app.splitApkPaths, id)
                 val clone = Clone(
                     id = id,
                     packageName = app.packageName,

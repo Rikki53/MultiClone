@@ -11,6 +11,8 @@ data class InstalledApp(
     val icon: Drawable?,
     val versionName: String?,
     val sourceApkPath: String,
+    /** APK split (App Bundle): config.arm64, config.xxhdpi, dsb. Bisa kosong. */
+    val splitApkPaths: List<String> = emptyList(),
     val isSystem: Boolean,
     val apkSizeBytes: Long,
 )
@@ -37,6 +39,13 @@ class InstalledAppsRepository(private val packageManager: PackageManager) {
                 val source = info.sourceDir ?: return@mapNotNull null
                 val apkFile = java.io.File(source)
                 if (!apkFile.exists()) return@mapNotNull null
+                // Split APK (App Bundle): WhatsApp, Muse, dsb. terinstall sebagai
+                // base.apk + split_*.apk. Tanpa split, base.apk saja tidak lengkap
+                // dan pemeriksaan container pasti gagal.
+                val splits = info.splitSourceDirs?.toList().orEmpty()
+                    .filter { java.io.File(it).exists() }
+                val totalSize = apkFile.length() +
+                    splits.sumOf { java.io.File(it).length() }
                 InstalledApp(
                     packageName = info.packageName,
                     label = packageManager.getApplicationLabel(info).toString(),
@@ -45,8 +54,9 @@ class InstalledAppsRepository(private val packageManager: PackageManager) {
                         packageManager.getPackageInfo(info.packageName, 0).versionName
                     }.getOrNull(),
                     sourceApkPath = source,
+                    splitApkPaths = splits,
                     isSystem = info.flags and ApplicationInfo.FLAG_SYSTEM != 0,
-                    apkSizeBytes = apkFile.length(),
+                    apkSizeBytes = totalSize,
                 )
             }
             .sortedBy { it.label.lowercase() }

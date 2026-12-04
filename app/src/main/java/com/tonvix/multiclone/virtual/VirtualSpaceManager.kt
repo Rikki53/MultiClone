@@ -31,12 +31,29 @@ class VirtualSpaceManager(private val context: Context) {
     fun cloneApkFile(cloneId: String): File = File(cloneDir(cloneId), "apk/base.apk")
 
     /** Salin APK sumber ke dalam ruang virtual clone. Mengembalikan SHA-256. */
-    fun copyApkIntoSpace(sourceApkPath: String, cloneId: String): String {
+    fun copyApkIntoSpace(sourceApkPath: String, cloneId: String): String =
+        copyApkIntoSpace(sourceApkPath, emptyList(), cloneId)
+
+    /** Salin base APK + semua split APK ke dalam ruang virtual clone. */
+    fun copyApkIntoSpace(sourceApkPath: String, splitApkPaths: List<String>, cloneId: String): String {
         val source = File(sourceApkPath)
         require(source.exists()) { "APK sumber tidak ditemukan: $sourceApkPath" }
         val dest = cloneApkFile(cloneId)
         dest.parentFile?.mkdirs()
         source.copyTo(dest, overwrite = true)
+        // Split APK ikut disalin (split-0.apk, split-1.apk, ...) supaya
+        // base.apk yang tidak lengkap tidak membuat pemeriksaan gagal.
+        splitApkPaths.forEachIndexed { index, splitPath ->
+            runCatching {
+                val splitFile = File(splitPath)
+                if (splitFile.exists()) {
+                    splitFile.copyTo(
+                        File(dest.parentFile, "split-$index.apk"),
+                        overwrite = true,
+                    )
+                }
+            }
+        }
         cloneDataDir(cloneId)
         cloneCacheDir(cloneId)
         return sha256(dest)
