@@ -2,12 +2,18 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!--
-      QUERY_ALL_PACKAGES: menampilkan daftar aplikasi terinstall agar user
-      bisa memilih aplikasi yang mau digandakan. Tanpa ini, Android 11+
-      hanya menampilkan aplikasi yang cocok dengan <queries>.
+      Daftar aplikasi terinstall: pakai <queries> untuk aplikasi launcher,
+      bukan QUERY_ALL_PACKAGES (ditolak lint + dibatasi Play Store).
+      Dengan <queries> ini, getInstalledApplications tetap menampilkan
+      aplikasi yang bisa dibuka user (WhatsApp, Muse, dsb).
       MultiClone TIDAK meminta INTERNET: semua proses cloning lokal di HP.
     -->
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <application
         android:name=".MultiCloneApp"
