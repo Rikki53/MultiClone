@@ -1,34 +1,34 @@
 package com.tonvix.multiclone.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Help
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -45,12 +45,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tonvix.multiclone.data.Clone
 import com.tonvix.multiclone.ui.CloneViewModel
-import com.tonvix.multiclone.virtual.VirtualSpaceManager
+import com.tonvix.multiclone.ui.components.AppIconDrawable
 
+/**
+ * Beranda ala Parallel Space: grid ikon clone saja.
+ * Tap ikon = Buka. Tekan lama ikon = menu (Hapus Data / Hapus Cache / Hapus Clone).
+ * Tidak ada lagi tombol teks di kartu — itulah yang bikin tampilan menumpuk.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
@@ -59,7 +67,6 @@ fun HomeScreen(
     onHelp: () -> Unit,
 ) {
     val clones by viewModel.clones.collectAsState()
-    val sizes by viewModel.cloneSizes.collectAsState()
     val statusMessage by viewModel.statusMessage.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var cloneToDelete by remember { mutableStateOf<Clone?>(null) }
@@ -70,7 +77,6 @@ fun HomeScreen(
             viewModel.consumeStatusMessage()
         }
     }
-    LaunchedEffect(clones) { viewModel.refreshCloneSizes() }
 
     Scaffold(
         topBar = {
@@ -117,17 +123,22 @@ fun HomeScreen(
                         Text(
                             "Ketuk + untuk menggandakan WhatsApp, Muse, atau aplikasi lain.",
                             style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center,
                         )
                         Spacer(Modifier.height(16.dp))
                         Button(onClick = onAddClone) { Text("Buat Clone Pertama") }
                     }
                 }
             } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    contentPadding = PaddingValues(vertical = 8.dp),
+                ) {
                     items(clones, key = { it.id }) { clone ->
-                        CloneCard(
+                        CloneTile(
                             clone = clone,
-                            sizeText = VirtualSpaceManager.formatSize(sizes[clone.id] ?: 0L),
                             onOpen = { viewModel.openClone(clone) },
                             onDelete = { cloneToDelete = clone },
                             onClearData = { viewModel.clearCloneData(clone) },
@@ -157,55 +168,104 @@ fun HomeScreen(
     }
 }
 
+/** Satu tile ikon: ikon asli aplikasi + nama + badge nomor. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CloneCard(
+private fun CloneTile(
     clone: Clone,
-    sizeText: String,
     onOpen: () -> Unit,
     onDelete: () -> Unit,
     onClearData: () -> Unit,
     onClearCache: () -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    var showMenu by remember { mutableStateOf(false) }
+
+    Box {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.combinedClickable(
+                onClick = onOpen,
+                onLongClick = { showMenu = true },
+            ),
+        ) {
+            Box(modifier = Modifier.size(72.dp)) {
+                CloneAppIcon(
+                    clone = clone,
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(18.dp)),
+                )
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .align(Alignment.BottomEnd)
+                        .size(22.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         clone.number.toString(),
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimary,
                     )
                 }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(clone.displayName, style = MaterialTheme.typography.titleMedium)
-                    Text(clone.packageName, style = MaterialTheme.typography.bodySmall)
-                    Text(
-                        "Ukuran virtual: $sizeText",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Filled.Delete, contentDescription = "Hapus clone")
-                }
             }
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onOpen) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Buka")
-                }
-                OutlinedButton(onClick = onClearData) { Text("Hapus Data") }
-                OutlinedButton(onClick = onClearCache) { Text("Hapus Cache") }
-            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                clone.displayName,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+        DropdownMenu(
+            expanded = showMenu,
+            onDismissRequest = { showMenu = false },
+        ) {
+            DropdownMenuItem(
+                text = { Text("Hapus Data") },
+                onClick = { showMenu = false; onClearData() },
+            )
+            DropdownMenuItem(
+                text = { Text("Hapus Cache") },
+                onClick = { showMenu = false; onClearCache() },
+            )
+            DropdownMenuItem(
+                text = { Text("Hapus Clone") },
+                onClick = { showMenu = false; onDelete() },
+            )
+        }
+    }
+}
+
+/** Ikon asli aplikasi yang digandakan; fallback lingkaran nomor kalau ikon tak ada. */
+@Composable
+private fun CloneAppIcon(clone: Clone, modifier: Modifier) {
+    val context = LocalContext.current
+    val icon = remember(clone.packageName) {
+        runCatching { context.packageManager.getApplicationIcon(clone.packageName) }.getOrNull()
+    }
+    if (icon != null) {
+        AppIconDrawable(
+            icon = icon,
+            modifier = modifier,
+            contentDescription = clone.displayName,
+        )
+    } else {
+        Box(
+            modifier = modifier
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                clone.number.toString(),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimary,
+            )
         }
     }
 }

@@ -174,6 +174,9 @@ class LocalVirtualEngine(private val context: Context) : VirtualEngine {
     private fun makeReadableForSystem(file: File) {
         runCatching {
             file.setReadable(true, false)
+            // Read-only: DexClassLoader menolak file DEX yang writable
+            // ("Writable dex file ... is not allowed").
+            file.setWritable(false, false)
             var dir = file.parentFile
             while (dir != null) {
                 dir.setExecutable(true, false)
