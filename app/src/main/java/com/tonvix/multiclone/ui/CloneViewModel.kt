@@ -93,11 +93,12 @@ class CloneViewModel(application: Application) : AndroidViewModel(application) {
                     apkSha256 = sha,
                     createdAtMillis = System.currentTimeMillis(),
                 )
-                // Verifikasi container: APK harus bisa dibaca + DEX bisa dimuat.
-                val ok = LocalVirtualEngine(context).installClone(space.cloneApkFile(id), 0)
-                if (!ok) {
+                // Verifikasi container: APK harus bisa dibaca PackageManager.
+                // Alasan gagal yang sebenarnya ditampilkan, bukan pesan generik.
+                val probe = LocalVirtualEngine(context).probeApk(space.cloneApkFile(id))
+                if (probe.packageName == null) {
                     space.deleteClone(id)
-                    _statusMessage.value = "Gagal membuat ${clone.displayName}: APK tidak lolos pemeriksaan container."
+                    _statusMessage.value = "Gagal membuat ${clone.displayName}: ${probe.error ?: "APK tidak lolos pemeriksaan container."}"
                     return@launch
                 }
                 store.add(clone)

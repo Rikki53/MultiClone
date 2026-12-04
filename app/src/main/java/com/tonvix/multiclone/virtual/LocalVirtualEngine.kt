@@ -1,6 +1,7 @@
 package com.tonvix.multiclone.virtual
 
 import android.content.Context
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import com.tonvix.multiclone.data.Clone
@@ -82,22 +83,30 @@ class LocalVirtualEngine(private val context: Context) : VirtualEngine {
             return ApkProbe(null, null, null, 0, false, false, "File APK virtual tidak ada: ${apkFile.path}")
         }
         val pm = context.packageManager
-        val packageInfo = try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageArchiveInfo(
-                    apkFile.path,
-                    PackageManager.PackageInfoFlags.of(
-                        PackageManager.GET_ACTIVITIES.toLong(),
-                    ),
-                )
+        // PackageManager berjalan sebagai system_server dan TIDAK bisa membaca
+        // file di filesDir privat (mode 700) — inilah yang bikin pemeriksaan
+        // container selalu gagal untuk semua aplikasi. Buka akses baca file
+        // + traversal folder induknya sebelum memanggil getPackageArchiveInfo.
+        makeReadableForSystem(apkFile)
+        var packageInfo = readArchiveInfo(pm, apkFile.path)
+        var archiveError: String? = null
+        if (packageInfo == null) {
+            archiveError = "getPackageArchiveInfo null di filesDir privat"
+            // Fallback: salin ke externalCacheDir (bisa dibaca sistem) lalu coba lagi.
+            val extApk = copyToExternalCache(apkFile)
+            if (extApk != null) {
+                packageInfo = readArchiveInfo(pm, extApk.path)
+                if (packageInfo == null) {
+                    archiveError = "getPackageArchiveInfo null juga via externalCacheDir"
+                }
             } else {
-                pm.getPackageArchiveInfo(apkFile.path, PackageManager.GET_ACTIVITIES)
+                archiveError = "getPackageArchiveInfo null di filesDir privat; externalCacheDir tidak tersedia"
             }
-        } catch (e: Exception) {
-            return ApkProbe(null, null, null, 0, false, false, "getPackageArchiveInfo gagal: ${e.message}")
-        } ?: return ApkProbe(null, null, null, 0, false, false, "PackageManager tidak bisa membaca APK ini")
+        }
+        val info = packageInfo
+            ?: return ApkProbe(null, null, null, 0, false, false, "PackageManager tidak bisa membaca APK ini: $archiveError")
 
-        val activities = packageInfo.activities?.toList().orEmpty()
+        val activities = info.activities?.toList().orEmpty()
         // Kandidat launcher: Activity pertama yang exported.
         val launcher = activities.firstOrNull { it.exported }?.name
             ?: activities.firstOrNull()?.name
@@ -128,13 +137,60 @@ class LocalVirtualEngine(private val context: Context) : VirtualEngine {
             error = "DexClassLoader gagal (peringatan): ${e.message}"
         }
         return ApkProbe(
-            packageName = packageInfo.packageName,
-            versionName = packageInfo.versionName,
+            packageName = info.packageName,
+            versionName = info.versionName,
             launcherActivity = launcher,
             activityCount = activities.size,
             dexLoads = dexLoads,
             launcherClassFound = classFound,
             error = error,
         )
+    }
+
+    /** Baca info APK dari file; null kalau PackageManager tidak bisa membacanya. */
+    @Suppress("DEPRECATION")
+    private fun readArchiveInfo(pm: PackageManager, path: String): PackageInfo? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(
+                    path,
+                    PackageManager.PackageInfoFlags.of(
+                        PackageManager.GET_ACTIVITIES.toLong(),
+                    ),
+                )
+            } else {
+                pm.getPackageArchiveInfo(path, PackageManager.GET_ACTIVITIES)
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Buka akses baca file APK + traversal (+x) semua folder induk sampai
+     * filesDir, supaya system_server (PackageManager) bisa membacanya.
+     * Tanpa ini getPackageArchiveInfo selalu null untuk file di filesDir.
+     */
+    private fun makeReadableForSystem(file: File) {
+        runCatching {
+            file.setReadable(true, false)
+            var dir = file.parentFile
+            while (dir != null) {
+                dir.setExecutable(true, false)
+                if (dir == context.filesDir) break
+                dir = dir.parentFile
+            }
+        }
+    }
+
+    /** Salin APK ke externalCacheDir (bisa dibaca sistem) sebagai fallback. */
+    private fun copyToExternalCache(apkFile: File): File? {
+        return runCatching {
+            val extDir = context.externalCacheDir ?: return null
+            val dest = File(extDir, "probe-${apkFile.parentFile?.name ?: "apk"}.apk")
+            apkFile.copyTo(dest, overwrite = true)
+            dest.setReadable(true, false)
+            dest
+        }.getOrNull()
     }
 }
